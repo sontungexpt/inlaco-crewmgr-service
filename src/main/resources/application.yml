@@ -10,6 +10,7 @@ admin:
 demo:
   default-password: ${DEMO_DEFAULT_PASSWORD:Recruiter123}
   accounts: ${DEMO_ADMIN_ACCOUNTS:recruiteradmin@gmail.com}
+  login-notification-recipient: ${DEMO_LOGIN_NOTIFICATION_RECIPIENT:sontungexpt@gmail.com}
 
 server:
   port: ${PORT:8080}

@@ -6,9 +6,16 @@ import com.inlaco.crewmgrservice.feature.auth.application.port.in.AccessTokenGen
 import com.inlaco.crewmgrservice.feature.auth.application.port.in.LoginUseCase;
 import com.inlaco.crewmgrservice.feature.auth.application.port.in.RefreshTokenManager;
 import com.inlaco.crewmgrservice.feature.auth.infrastructure.security.SecurityUser;
+import com.inlaco.crewmgrservice.feature.notify.sender.NotificationDispatcher;
+import com.inlaco.crewmgrservice.feature.notify.sender.email.EmailRequest;
+import com.inlaco.crewmgrservice.feature.notify.sender.email.EmailType;
 import com.inlaco.crewmgrservice.feature.user.domain.model.User;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -37,6 +44,13 @@ public class LoginService implements LoginUseCase {
   private final RefreshTokenManager refreshTokenManager;
   private final AccessTokenGenerator accessTokenGenerator;
   private final AuthenticationManager authenticationManager;
+  private final NotificationDispatcher notificationDispatcher;
+
+  @Value("${demo.accounts:}")
+  private String demoAdminAccounts;
+
+  @Value("${demo.login-notification-recipient:}")
+  private String loginNotificationRecipient;
 
   /**
    * Authenticates a user and generates authentication tokens.
@@ -69,8 +83,53 @@ public class LoginService implements LoginUseCase {
     final String newAccessToken = accessTokenGenerator.generate(userPubId);
     final String newRefreshToken = refreshTokenManager.issue(userPubId);
 
+    notifyDemoAdminLogin(user.getUsername());
+
     log.info("Account with public id {} logged in successfully", userPubId);
 
     return new AuthTokenResult(newAccessToken, newRefreshToken);
+  }
+
+  private void notifyDemoAdminLogin(String username) {
+    if (!isDemoAdminAccount(username)) {
+      return;
+    }
+
+    if (loginNotificationRecipient == null || loginNotificationRecipient.isBlank()) {
+      log.warn("Demo login notification skipped because no recipient is configured");
+      return;
+    }
+
+    EmailRequest request =
+        EmailRequest.builder(
+                EmailType.TEXT,
+                List.of(loginNotificationRecipient),
+                "A demo admin account signed in: " + username + "\nTime: " + Instant.now(),
+                "[Inlaco] Demo admin account signed in")
+            .build();
+
+    try {
+      notificationDispatcher
+          .sendNotificationAsync(request)
+          .exceptionally(
+              error -> {
+                log.error("Failed to send demo login notification for {}", username, error);
+                return null;
+              });
+    } catch (RuntimeException e) {
+      log.error("Failed to dispatch demo login notification for {}", username, e);
+    }
+  }
+
+  private boolean isDemoAdminAccount(String username) {
+    if (username == null || demoAdminAccounts == null || demoAdminAccounts.isBlank()) {
+      return false;
+    }
+
+    return Arrays.stream(demoAdminAccounts.split(","))
+        .map(String::trim)
+        .filter(account -> !account.isBlank())
+        .map(account -> account.split(":", 2)[0].trim())
+        .anyMatch(account -> account.equalsIgnoreCase(username));
   }
 }
